@@ -134,6 +134,31 @@ service cloud.firestore {
       allow read, delete: if isAdmin();
     }
 
+    // Direktori kontak awardee bersifat privat: email dan tanggal lahir tidak
+    // boleh terbaca pengunjung. Hanya admin yang dapat membaca dan menulis.
+    match /awardeeContacts/{awardeeId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Antrean email awardee untuk ekstensi Firebase Trigger Email.
+    // Hanya admin yang boleh menulis dan membaca. Ekstensi memakai Admin SDK
+    // sehingga pembaruan status pengiriman tetap berjalan tanpa aturan update.
+    match /mail/{mailId} {
+      allow read, delete: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.to is string
+        && request.resource.data.to.size() > 3
+        && request.resource.data.to.size() <= 320
+        && request.resource.data.message is map
+        && request.resource.data.message.subject is string
+        && request.resource.data.message.subject.size() <= 300
+        && request.resource.data.message.text is string
+        && request.resource.data.message.text.size() <= 20000
+        && request.resource.data.createdAt is string
+        && request.resource.data.createdAt.size() <= 40;
+      allow update: if false;
+    }
+
     // Pasar awardee: iklan dapat dibaca publik dan dibuat pengunjung.
     // Moderasi (ubah/hapus) hanya untuk admin. Transaksi di luar platform.
     match /marketListings/{listingId} {

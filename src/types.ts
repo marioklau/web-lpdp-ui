@@ -113,13 +113,26 @@ export interface ProvinceData {
   alumniCount: number;
 }
 
+export type AwardeeStatus = 'active' | 'alumni';
+
 export interface AwardeeProfile {
   id: string;
   provinceId: string;
   name: string;
   occupation: string;
   photoUrl: string;
+  status?: AwardeeStatus;
   isSample?: boolean;
+}
+
+/**
+ * Data kontak awardee yang bersifat privat. Disimpan terpisah dari konten
+ * publik agar email dan tanggal lahir tidak ikut terbaca pengunjung.
+ */
+export interface AwardeeContact {
+  email: string;
+  birthDate: string;
+  updatedAt: string;
 }
 
 export interface NewsItem {

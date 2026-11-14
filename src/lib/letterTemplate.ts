@@ -113,6 +113,7 @@ export function deriveFields(template: LetterTemplate): LetterFormField[] {
           ? DEFAULT_FIELD_GROUP
           : 'Lainnya';
 
+      const defaultValue = AUTO_DEFAULTS[key];
       return {
         key,
         label: FIELD_LABELS[key] ?? humanizeFieldKey(key),
@@ -120,7 +121,7 @@ export function deriveFields(template: LetterTemplate): LetterFormField[] {
         type: key === 'keperluan' ? 'textarea' : 'text',
         required: !OPTIONAL_FIELD_KEYS.has(key),
         readOnly,
-        defaultValue: AUTO_DEFAULTS[key],
+        ...(defaultValue !== undefined ? { defaultValue } : {}),
       } satisfies LetterFormField;
     });
 }

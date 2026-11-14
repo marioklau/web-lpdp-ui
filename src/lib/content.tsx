@@ -51,23 +51,30 @@ function resolveLetterTemplates(
     const format =
       template.format ??
       (documents?.length ? 'form' : fallback.format ?? 'text');
+    const formTitle = template.formTitle ?? fallback.formTitle;
+    const formNote = template.formNote ?? fallback.formNote;
+    const fields = template.fields?.length
+      ? template.fields
+      : format === 'form'
+        ? fallback.fields
+        : template.fields;
 
-    return {
+    const resolved: LetterTemplate = {
       ...template,
       format,
-      formTitle: template.formTitle ?? fallback.formTitle,
-      formNote: template.formNote ?? fallback.formNote,
       type: template.type || fallback.type,
       amount: template.amount || fallback.amount,
-      fields:
-        template.fields?.length
-          ? template.fields
-          : format === 'form'
-            ? fallback.fields
-            : template.fields,
       documents,
       bodyTemplate: template.bodyTemplate || fallback.bodyTemplate,
     };
+    if (formTitle !== undefined) resolved.formTitle = formTitle;
+    else delete resolved.formTitle;
+    if (formNote !== undefined) resolved.formNote = formNote;
+    else delete resolved.formNote;
+    if (fields !== undefined) resolved.fields = fields;
+    else delete resolved.fields;
+
+    return resolved;
   });
 }
 
@@ -210,12 +217,17 @@ export function ContentProvider({ children }: { children: ReactNode }) {
 
     if (pendingRef.current.size > 0) {
       const synced = await saveSiteContent(merged);
-      if (synced) {
+      if (synced.ok) {
         pendingRef.current.clear();
         writeCache(merged, pendingRef.current);
         nextSource = 'firebase';
       } else {
         nextSource = 'local';
+        setLastSave({
+          ok: false,
+          persisted: false,
+          message: `Perubahan tertunda gagal disimpan ke Firebase. ${synced.error ?? ''}`,
+        });
       }
     } else if (remote) {
       writeCache(merged, pendingRef.current);
@@ -261,7 +273,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
     }
 
     const saved = await saveSiteContent(next);
-    if (saved) {
+    if (saved.ok) {
       pendingRef.current.clear();
       writeCache(next, pendingRef.current);
       setSource('firebase');
@@ -278,8 +290,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
     const result: SaveResult = {
       ok: false,
       persisted: false,
-      message:
-        'Gagal menyimpan ke Firebase. Perubahan tetap tersimpan di browser ini. Pastikan Anda login dan aturan Firestore mengizinkan tulis.',
+      message: `Gagal menyimpan ke Firebase. ${saved.error ?? ''} Perubahan tetap tersimpan di browser ini.`,
     };
     setLastSave(result);
     return result;

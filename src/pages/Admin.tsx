@@ -7,6 +7,7 @@ import {
   Inbox,
   LayoutDashboard,
   LogOut,
+  Mail,
   Map as MapIcon,
   MessageSquareText,
   Newspaper,
@@ -30,6 +31,7 @@ import ProvincesTab from '@/components/admin/ProvincesTab';
 import AwardeesTab from '@/components/admin/AwardeesTab';
 import NewsTab from '@/components/admin/NewsTab';
 import TemplatesTab from '@/components/admin/TemplatesTab';
+import EmailTab from '@/components/admin/EmailTab';
 import MarketTab from '@/components/admin/MarketTab';
 import KosTab from '@/components/admin/KosTab';
 import { AspirationsTab, SubmissionsTab } from '@/components/admin/InboxTabs';
@@ -76,6 +78,7 @@ type Tab =
   | 'awardee'
   | 'berita'
   | 'template'
+  | 'email'
   | 'pengajuan'
   | 'aspirasi'
   | 'pasar'
@@ -92,6 +95,7 @@ const tabs: { id: Tab; label: string; icon: typeof User }[] = [
   { id: 'awardee', label: 'Awardee', icon: Users },
   { id: 'berita', label: 'Berita', icon: Newspaper },
   { id: 'template', label: 'Template Surat', icon: FileText },
+  { id: 'email', label: 'Email Awardee', icon: Mail },
   { id: 'pengajuan', label: 'Pengajuan Dana', icon: Inbox },
   { id: 'aspirasi', label: 'Aspirasi', icon: MessageSquareText },
   { id: 'pasar', label: 'Pasar Awardee', icon: Store },
@@ -513,6 +517,7 @@ export default function AdminPage() {
             {tab === 'awardee' && <AwardeesTab />}
             {tab === 'berita' && <NewsTab />}
             {tab === 'template' && <TemplatesTab />}
+            {tab === 'email' && <EmailTab adminEmail={user?.email ?? ''} />}
             {tab === 'pengajuan' && (
               <SubmissionsTab
                 submissions={submissions}

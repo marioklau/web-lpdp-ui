@@ -14,14 +14,17 @@ import {
   getDoc,
   getDocs,
   getFirestore,
+  limit,
   onSnapshot,
   orderBy,
   query,
   runTransaction,
   setDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import type {
   Aspiration,
+  AwardeeContact,
   KosListing,
   LetterSubmission,
   MarketListing,
@@ -54,6 +57,8 @@ const SUBMISSIONS_COLLECTION = 'letterSubmissions';
 const ASPIRATIONS_COLLECTION = 'aspirations';
 const MARKET_COLLECTION = 'marketListings';
 const KOS_COLLECTION = 'kosListings';
+const AWARDEE_CONTACTS_COLLECTION = 'awardeeContacts';
+const MAIL_COLLECTION = 'mail';
 
 // ---------------------------------------------------------------------------
 // Konten situs
@@ -71,13 +76,339 @@ export async function fetchSiteContent(): Promise<Partial<SiteContent> | null> {
   }
 }
 
-export async function saveSiteContent(content: SiteContent): Promise<boolean> {
-  if (!db) return false;
+export interface SiteSaveResult {
+  ok: boolean;
+  error?: string;
+}
+
+const FIRESTORE_DOC_LIMIT = 1_048_576;
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      return value;
+    }
+    const cleaned: Record<string, unknown> = {};
+    Object.entries(value).forEach(([key, item]) => {
+      if (item !== undefined) cleaned[key] = stripUndefinedDeep(item);
+    });
+    return cleaned as T;
+  }
+  return value;
+}
+
+function contentFieldSizes(content: SiteContent) {
+  return (Object.keys(content) as (keyof SiteContent)[])
+    .map((key) => ({
+      key,
+      bytes: new TextEncoder().encode(JSON.stringify(content[key])).length,
+    }))
+    .sort((a, b) => b.bytes - a.bytes);
+}
+
+function describeSiteSaveError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  const raw = error instanceof Error ? error.message : String(error);
+
+  if (code === 'permission-denied') {
+    return 'Akses ditolak. Pastikan login admin dan aturan Firestore site/content mengizinkan tulis.';
+  }
+  if (code === 'unavailable') {
+    return 'Firestore tidak dapat dihubungi. Periksa koneksi lalu coba lagi.';
+  }
+  if (code === 'invalid-argument') {
+    return `Firestore menolak data konten: ${raw}`;
+  }
+  return raw ? `Kesalahan Firestore: ${raw}` : 'Kesalahan Firestore tidak diketahui.';
+}
+
+export async function saveSiteContent(
+  content: SiteContent,
+): Promise<SiteSaveResult> {
+  if (!db) return { ok: false, error: 'Firebase belum dikonfigurasi.' };
+
   try {
-    await setDoc(doc(db, 'site', 'content'), content);
-    return true;
+    const cleaned = stripUndefinedDeep(content);
+    const serialized = JSON.stringify(cleaned);
+    const bytes = new TextEncoder().encode(serialized).length;
+    if (bytes > FIRESTORE_DOC_LIMIT) {
+      const largest = contentFieldSizes(cleaned)
+        .slice(0, 4)
+        .map((field) => `${field.key} ${(field.bytes / 1024).toFixed(0)} KB`)
+        .join(', ');
+      return {
+        ok: false,
+        error: `Dokumen konten berukuran ${(bytes / 1024 / 1024).toFixed(2)} MB, melebihi batas Firestore 1 MB. Bagian terbesar: ${largest}. Gunakan URL gambar (bukan base64) atau kurangi isi bagian tersebut.`,
+      };
+    }
+
+    await setDoc(doc(db, 'site', 'content'), cleaned);
+    return { ok: true };
   } catch (error) {
     console.error('Gagal menyimpan konten ke Firestore', error);
+    return { ok: false, error: describeSiteSaveError(error) };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Direktori kontak awardee (privat, hanya admin)
+// ---------------------------------------------------------------------------
+
+export async function fetchAwardeeContacts(): Promise<
+  Record<string, AwardeeContact> | null
+> {
+  if (!db) return {};
+  try {
+    const snap = await getDocs(collection(db, AWARDEE_CONTACTS_COLLECTION));
+    const contacts: Record<string, AwardeeContact> = {};
+    snap.forEach((item) => {
+      const data = item.data();
+      contacts[item.id] = {
+        email: String(data.email ?? ''),
+        birthDate: String(data.birthDate ?? ''),
+        updatedAt: String(data.updatedAt ?? ''),
+      };
+    });
+    return contacts;
+  } catch (error) {
+    console.error('Gagal membaca kontak awardee', error);
+    return null;
+  }
+}
+
+export async function saveAwardeeContacts(
+  contacts: Record<string, AwardeeContact>,
+  removedIds: string[] = [],
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    const entries = Object.entries(contacts);
+    for (let start = 0; start < entries.length; start += 400) {
+      const batch = writeBatch(db);
+      entries.slice(start, start + 400).forEach(([id, contact]) => {
+        batch.set(doc(db!, AWARDEE_CONTACTS_COLLECTION, id), {
+          email: contact.email.trim(),
+          birthDate: contact.birthDate,
+          updatedAt: contact.updatedAt || new Date().toISOString(),
+        });
+      });
+      await batch.commit();
+    }
+
+    const removals = removedIds.filter((id) => id && !(id in contacts));
+    for (let start = 0; start < removals.length; start += 400) {
+      const batch = writeBatch(db);
+      removals
+        .slice(start, start + 400)
+        .forEach((id) => batch.delete(doc(db!, AWARDEE_CONTACTS_COLLECTION, id)));
+      await batch.commit();
+    }
+    return true;
+  } catch (error) {
+    console.error('Gagal menyimpan kontak awardee', error);
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Antrean email (Firebase Trigger Email extension)
+// ---------------------------------------------------------------------------
+
+export interface MailMeta {
+  type?: string;
+  awardeeId?: string;
+  awardeeName?: string;
+  templateId?: string;
+  templateType?: string;
+  period?: string;
+  sentBy?: string;
+}
+
+export interface MailPayload {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  meta?: MailMeta;
+}
+
+export interface QueuedMailInput extends MailPayload {
+  id?: string;
+}
+
+export interface MailQueueItem {
+  id: string;
+  to: string;
+  subject: string;
+  createdAt: string;
+  state: string;
+  error: string;
+  info: string;
+  meta: MailMeta;
+}
+
+export interface MailBatchResult {
+  queued: number;
+  failed: number;
+}
+
+function readText(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function toMailQueueItem(
+  id: string,
+  data: Record<string, unknown>,
+): MailQueueItem {
+  const message = (data.message ?? {}) as Record<string, unknown>;
+  const delivery = (data.delivery ?? {}) as Record<string, unknown>;
+  const rawMeta = (data.meta ?? {}) as Record<string, unknown>;
+  const meta: MailMeta = {};
+  Object.entries(rawMeta).forEach(([key, value]) => {
+    meta[key as keyof MailMeta] = String(value ?? '');
+  });
+
+  return {
+    id,
+    to: readText(data.to),
+    subject: readText(message.subject),
+    createdAt: readText(data.createdAt),
+    state: (readText(delivery.state) || 'QUEUED').toUpperCase(),
+    error: readText(delivery.error),
+    info: readText(delivery.info),
+    meta,
+  };
+}
+
+function buildMailDocument(mail: MailPayload) {
+  return {
+    to: mail.to,
+    message: {
+      subject: mail.subject,
+      text: mail.text,
+      ...(mail.html ? { html: mail.html } : {}),
+    },
+    createdAt: new Date().toISOString(),
+    meta: mail.meta ?? {},
+  };
+}
+
+export async function queueMail(mail: QueuedMailInput): Promise<boolean> {
+  if (!db) return false;
+  try {
+    if (mail.id) {
+      await setDoc(doc(db, MAIL_COLLECTION, mail.id), buildMailDocument(mail));
+    } else {
+      await addDoc(collection(db, MAIL_COLLECTION), buildMailDocument(mail));
+    }
+    return true;
+  } catch (error) {
+    console.error('Gagal mengantrekan email', error);
+    return false;
+  }
+}
+
+export async function queueMailBatch(
+  mails: QueuedMailInput[],
+): Promise<MailBatchResult> {
+  const database = db;
+  if (!database) return { queued: 0, failed: mails.length };
+
+  let queued = 0;
+  let failed = 0;
+
+  for (let start = 0; start < mails.length; start += 400) {
+    const chunk = mails.slice(start, start + 400);
+    const batch = writeBatch(database);
+    chunk.forEach((mail) => {
+      const ref = mail.id
+        ? doc(database, MAIL_COLLECTION, mail.id)
+        : doc(collection(database, MAIL_COLLECTION));
+      batch.set(ref, buildMailDocument(mail));
+    });
+
+    try {
+      await batch.commit();
+      queued += chunk.length;
+    } catch (error) {
+      console.error('Gagal mengantrekan sebagian email', error);
+      failed += chunk.length;
+    }
+  }
+
+  return { queued, failed };
+}
+
+export async function fetchMailQueueItems(
+  ids: string[],
+): Promise<Map<string, MailQueueItem>> {
+  const database = db;
+  if (!database) return new Map();
+
+  const unique = [...new Set(ids.filter(Boolean))];
+  const entries = await Promise.all(
+    unique.map(async (id) => {
+      try {
+        const snap = await getDoc(doc(database, MAIL_COLLECTION, id));
+        return snap.exists()
+          ? ([id, toMailQueueItem(id, snap.data())] as [string, MailQueueItem])
+          : null;
+      } catch (error) {
+        console.error('Gagal membaca status email', id, error);
+        return null;
+      }
+    }),
+  );
+
+  return new Map(
+    entries.filter(
+      (entry): entry is [string, MailQueueItem] => entry !== null,
+    ),
+  );
+}
+
+export function subscribeMailQueue(
+  onChange: (items: MailQueueItem[]) => void,
+  onError?: (message: string) => void,
+): () => void {
+  const database = db;
+  if (!database) {
+    onChange([]);
+    return () => undefined;
+  }
+
+  return onSnapshot(
+    query(
+      collection(database, MAIL_COLLECTION),
+      orderBy('createdAt', 'desc'),
+      limit(80),
+    ),
+    (snap) => {
+      onChange(
+        snap.docs.map((item) => toMailQueueItem(item.id, item.data())),
+      );
+    },
+    (error) => {
+      console.error('Gagal memantau antrean email', error);
+      onError?.('Gagal memuat riwayat email. Periksa login dan aturan Firestore.');
+    },
+  );
+}
+
+export async function deleteMailQueueItem(id: string): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await deleteDoc(doc(db, MAIL_COLLECTION, id));
+    return true;
+  } catch (error) {
+    console.error('Gagal menghapus antrean email', error);
     return false;
   }
 }

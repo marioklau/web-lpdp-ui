@@ -305,14 +305,16 @@ export default function TemplatesTab() {
       description: editing.description.trim(),
       amount: editing.amount.trim(),
       format,
-      formTitle:
-        format === 'form'
-          ? editing.formTitle?.trim() || DEFAULT_FORM_TITLE
-          : editing.formTitle,
-      formNote: format === 'form' ? editing.formNote?.trim() : undefined,
       fields: normalizedFields,
       documents: format === 'form' ? documents : [],
     };
+    if (format === 'form') {
+      base.formTitle = editing.formTitle?.trim() || DEFAULT_FORM_TITLE;
+      base.formNote = editing.formNote?.trim() ?? '';
+    } else {
+      delete base.formTitle;
+      delete base.formNote;
+    }
     const normalized: LetterTemplate = {
       ...base,
       bodyTemplate:
