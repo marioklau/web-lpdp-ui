@@ -22,6 +22,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { useConfirm } from '@/components/admin/confirm';
 import { useContent, type SaveResult } from '@/lib/contentContext';
 import {
   Field,
@@ -57,6 +58,7 @@ const ICONS: Record<string, LucideIcon> = {
 const ICON_OPTIONS = Object.keys(ICONS);
 
 export default function ProgramsTab() {
+  const confirmDialog = useConfirm();
   const { programs, savePrograms } = useContent();
   const [editing, setEditing] = useState<Program | null>(null);
   const [saving, setSaving] = useState(false);
@@ -85,7 +87,13 @@ export default function ProgramsTab() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Hapus program ini?')) return;
+    const approved = await confirmDialog({
+      title: 'Hapus Program',
+      message: 'Hapus program ini? Tindakan ini tidak dapat dibatalkan.',
+      confirmLabel: 'Hapus',
+      tone: 'danger',
+    });
+    if (!approved) return;
     const res = await savePrograms(programs.filter((item) => item.id !== id));
     setResult(res);
     if (editing?.id === id) setEditing(null);

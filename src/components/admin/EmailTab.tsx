@@ -15,6 +15,7 @@ import {
   Settings2,
   Trash2,
 } from 'lucide-react';
+import { useConfirm } from '@/components/admin/confirm';
 import { useContent } from '@/lib/contentContext';
 import {
   EmptyState,
@@ -205,6 +206,7 @@ function SetupGuide() {
 }
 
 export default function EmailTab({ adminEmail }: { adminEmail: string }) {
+  const confirmDialog = useConfirm();
   const {
     awardees,
     letterTemplates,
@@ -360,13 +362,12 @@ export default function EmailTab({ adminEmail }: { adminEmail: string }) {
       });
       return;
     }
-    if (
-      !window.confirm(
-        `Antrekan email "${previewSubject}" untuk ${selectedRecipients.length} awardee aktif?`,
-      )
-    ) {
-      return;
-    }
+    const approved = await confirmDialog({
+      title: 'Antrekan Email Informasi Dana',
+      message: `Antrekan email "${previewSubject}" untuk ${selectedRecipients.length} awardee aktif?`,
+      confirmLabel: 'Ya, antrekan',
+    });
+    if (!approved) return;
 
     setSendingFund(true);
     setFundNotice(null);
@@ -627,16 +628,15 @@ export default function EmailTab({ adminEmail }: { adminEmail: string }) {
     ],
   );
 
-  const handleSendBirthdays = () => {
+  const handleSendBirthdays = async () => {
     if (!unsentBirthdays.length) return;
-    if (
-      !window.confirm(
-        `Antrekan ucapan ulang tahun untuk ${unsentBirthdays.length} awardee hari ini?`,
-      )
-    ) {
-      return;
-    }
-    void sendBirthdayEmails(unsentBirthdays);
+    const approved = await confirmDialog({
+      title: 'Antrekan Ucapan Ulang Tahun',
+      message: `Antrekan ucapan ulang tahun untuk ${unsentBirthdays.length} awardee hari ini?`,
+      confirmLabel: 'Ya, antrekan',
+    });
+    if (!approved) return;
+    await sendBirthdayEmails(unsentBirthdays);
   };
 
   const toggleAutoSend = (checked: boolean) => {
@@ -727,13 +727,13 @@ export default function EmailTab({ adminEmail }: { adminEmail: string }) {
   }, [mailItems]);
 
   const removeMailItem = async (item: MailQueueItem) => {
-    if (
-      !window.confirm(
-        `Hapus riwayat email "${item.subject}" ke ${item.to}? Jika email sudah terkirim, awardee dapat menerima email ulang setelah ini.`,
-      )
-    ) {
-      return;
-    }
+    const approved = await confirmDialog({
+      title: 'Hapus Riwayat Email',
+      message: `Hapus riwayat email "${item.subject}" ke ${item.to}? Jika email sudah terkirim, awardee dapat menerima email ulang setelah ini.`,
+      confirmLabel: 'Hapus',
+      tone: 'danger',
+    });
+    if (!approved) return;
     const deleted = await deleteMailQueueItem(item.id);
     setHistoryNote(
       deleted
@@ -1277,7 +1277,7 @@ export default function EmailTab({ adminEmail }: { adminEmail: string }) {
               </p>
               <button
                 className={btnGold}
-                onClick={handleSendBirthdays}
+                onClick={() => void handleSendBirthdays()}
                 disabled={
                   sendingBirthday ||
                   sendDisabled ||

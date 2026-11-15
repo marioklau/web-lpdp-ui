@@ -9,6 +9,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useConfirm } from '@/components/admin/confirm';
 import { useContent, type SaveResult } from '@/lib/contentContext';
 import {
   EmptyState,
@@ -83,6 +84,7 @@ function moveItem<T>(items: T[], index: number, direction: -1 | 1): T[] {
 }
 
 export default function TemplatesTab() {
+  const confirmDialog = useConfirm();
   const { letterTemplates, saveLetterTemplates } = useContent();
   const [editing, setEditing] = useState<LetterTemplate | null>(null);
   const [saving, setSaving] = useState(false);
@@ -340,7 +342,13 @@ export default function TemplatesTab() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Hapus template surat ini?')) return;
+    const approved = await confirmDialog({
+      title: 'Hapus Template Surat',
+      message: 'Hapus template surat ini? Tindakan ini tidak dapat dibatalkan.',
+      confirmLabel: 'Hapus',
+      tone: 'danger',
+    });
+    if (!approved) return;
     const res = await saveLetterTemplates(
       letterTemplates.filter((item) => item.id !== id),
     );

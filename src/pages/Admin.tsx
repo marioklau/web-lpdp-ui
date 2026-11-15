@@ -35,6 +35,7 @@ import EmailTab from '@/components/admin/EmailTab';
 import MarketTab from '@/components/admin/MarketTab';
 import KosTab from '@/components/admin/KosTab';
 import { AspirationsTab, SubmissionsTab } from '@/components/admin/InboxTabs';
+import { ConfirmProvider, useConfirm } from '@/components/admin/confirm';
 import {
   Field,
   btnGhost,
@@ -110,6 +111,15 @@ function mergeById<T extends { id: string }>(local: T[], remote: T[]): T[] {
 }
 
 export default function AdminPage() {
+  return (
+    <ConfirmProvider>
+      <AdminContent />
+    </ConfirmProvider>
+  );
+}
+
+function AdminContent() {
+  const confirmDialog = useConfirm();
   const [tab, setTab] = useState<Tab>('dashboard');
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [authLoading, setAuthLoading] = useState(isFirebaseConfigured);
@@ -231,13 +241,13 @@ export default function AdminPage() {
   const deleteSubmission = async (id: string) => {
     const submission = submissions.find((item) => item.id === id);
     const title = submission?.templateTitle ?? 'pengajuan ini';
-    if (
-      !window.confirm(
-        `Hapus "${title}"? Tindakan ini tidak dapat dibatalkan.`,
-      )
-    ) {
-      return;
-    }
+    const approved = await confirmDialog({
+      title: 'Hapus Pengajuan Dana',
+      message: `Hapus "${title}"? Tindakan ini tidak dapat dibatalkan.`,
+      confirmLabel: 'Hapus',
+      tone: 'danger',
+    });
+    if (!approved) return;
 
     if (isFirebaseConfigured) {
       const deleted = await deleteLetterSubmission(id);
@@ -261,11 +271,13 @@ export default function AdminPage() {
   const deleteListing = async (id: string) => {
     const listing = marketListings.find((item) => item.id === id);
     const title = listing?.title ?? 'iklan ini';
-    if (
-      !window.confirm(`Hapus "${title}"? Tindakan ini tidak dapat dibatalkan.`)
-    ) {
-      return;
-    }
+    const approved = await confirmDialog({
+      title: 'Hapus Iklan Pasar',
+      message: `Hapus "${title}"? Tindakan ini tidak dapat dibatalkan.`,
+      confirmLabel: 'Hapus',
+      tone: 'danger',
+    });
+    if (!approved) return;
 
     const isRemote = remoteMarket.some((item) => item.id === id);
     if (isFirebaseConfigured && isRemote) {
@@ -368,13 +380,13 @@ export default function AdminPage() {
   const deleteKos = async (id: string): Promise<SaveResult | null> => {
     const listing = kosListings.find((item) => item.id === id);
     if (!listing || listing.isSample) return null;
-    if (
-      !window.confirm(
-        `Hapus "${listing.name}"? Tindakan ini tidak dapat dibatalkan.`,
-      )
-    ) {
-      return null;
-    }
+    const approved = await confirmDialog({
+      title: 'Hapus Data Kos',
+      message: `Hapus "${listing.name}"? Tindakan ini tidak dapat dibatalkan.`,
+      confirmLabel: 'Hapus',
+      tone: 'danger',
+    });
+    if (!approved) return null;
 
     const isRemote = remoteKos.some((item) => item.id === id);
     if (isFirebaseConfigured && isRemote) {

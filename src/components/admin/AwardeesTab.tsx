@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pencil, Plus, RefreshCw, Save, Search, Trash2, X } from 'lucide-react';
+import { useConfirm } from '@/components/admin/confirm';
 import { useContent, type SaveResult } from '@/lib/contentContext';
 import {
   EmptyState,
@@ -31,6 +32,7 @@ interface EditorState {
 }
 
 export default function AwardeesTab() {
+  const confirmDialog = useConfirm();
   const { awardees, provinces, saveAwardees } = useContent();
   const directory = useAwardeeContacts();
   const [form, setForm] = useState<AwardeeProfile[]>(awardees);
@@ -178,8 +180,14 @@ export default function AwardeesTab() {
     setFormError('');
   };
 
-  const removeProfile = (item: AwardeeProfile) => {
-    if (!window.confirm(`Hapus profil ${item.name}?`)) return;
+  const removeProfile = async (item: AwardeeProfile) => {
+    const approved = await confirmDialog({
+      title: 'Hapus Profil Awardee',
+      message: `Hapus profil ${item.name}? Kontak email dan tanggal lahirnya juga akan dihapus setelah disimpan.`,
+      confirmLabel: 'Hapus',
+      tone: 'danger',
+    });
+    if (!approved) return;
 
     if (contacts[item.id]) {
       setRemovedIds((prev) =>
@@ -195,15 +203,15 @@ export default function AwardeesTab() {
     if (editing?.profile.id === item.id) setEditing(null);
   };
 
-  const clearSamples = () => {
+  const clearSamples = async () => {
     if (sampleCount === 0) return;
-    if (
-      !window.confirm(
-        `Hapus ${sampleCount} profil contoh? Data resmi yang sudah ada tidak terhapus.`,
-      )
-    ) {
-      return;
-    }
+    const approved = await confirmDialog({
+      title: 'Hapus Profil Contoh',
+      message: `Hapus ${sampleCount} profil contoh? Data resmi yang sudah ada tidak terhapus.`,
+      confirmLabel: 'Hapus',
+      tone: 'danger',
+    });
+    if (!approved) return;
     setForm((prev) => prev.filter((item) => !item.isSample));
   };
 
@@ -293,7 +301,7 @@ export default function AwardeesTab() {
         action={
           <div className="flex flex-wrap items-center gap-2">
             {sampleCount > 0 && (
-              <button className={btnDanger} onClick={clearSamples}>
+              <button className={btnDanger} onClick={() => void clearSamples()}>
                 <Trash2 className="h-3.5 w-3.5" /> Hapus Contoh
               </button>
             )}
@@ -631,7 +639,7 @@ export default function AwardeesTab() {
                         </button>
                         <button
                           className={`${rowAction} border-red-200 text-red-600 hover:bg-red-50`}
-                          onClick={() => removeProfile(item)}
+                          onClick={() => void removeProfile(item)}
                           title="Hapus awardee"
                           aria-label={`Hapus ${item.name}`}
                         >

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
+import { useConfirm } from '@/components/admin/confirm';
 import { useContent, type SaveResult } from '@/lib/contentContext';
 import {
   EmptyState,
@@ -16,6 +17,7 @@ import {
 import type { NewsItem } from '@/types';
 
 export default function NewsTab() {
+  const confirmDialog = useConfirm();
   const { news, saveNews } = useContent();
   const [editing, setEditing] = useState<NewsItem | null>(null);
   const [saving, setSaving] = useState(false);
@@ -50,7 +52,13 @@ export default function NewsTab() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Hapus berita ini?')) return;
+    const approved = await confirmDialog({
+      title: 'Hapus Berita',
+      message: 'Hapus berita ini? Tindakan ini tidak dapat dibatalkan.',
+      confirmLabel: 'Hapus',
+      tone: 'danger',
+    });
+    if (!approved) return;
     const res = await saveNews(news.filter((item) => item.id !== id));
     setResult(res);
     if (editing?.id === id) setEditing(null);
